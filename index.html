@@ -370,6 +370,366 @@
     let canvasTime = 0;
     let lastFrameTime = performance.now();
     let rafId = null;
+    const layers = [
+      { speed: 0.14, orbitX: 0.24, orbitY: 0.18, scale: 1.35, phase: 0.0, alpha: 0.78 },
+      { speed: -0.11, orbitX: 0.28, orbitY: 0.22, scale: 1.45, phase: 1.7, alpha: 0.65 },
+      { speed: 0.09, orbitX: 0.20, orbitY: 0.26, scale: 1.30, phase: 3.4, alpha: 0.60 },
+      { speed: -0.16, orbitX: 0.22, orbitY: 0.20, scale: 1.50, phase: 5.1, alpha: 0.52 }
+    ];
+
+    function drawImageLayers(img, masterAlpha) {
+      if (!img || masterAlpha <= 0) return;
+      const w = elCanvas.width;
+      const h = elCanvas.height;
+
+      for (const layer of layers) {
+        const angle = canvasTime * layer.speed + layer.phase;
+        const cx = w * 0.5 + Math.cos(angle) * w * layer.orbitX;
+        const cy = h * 0.5 + Math.sin(angle * 0.85) * h * layer.orbitY;
+        const size = Math.max(w, h) * layer.scale;
+
+        ctx.save();
+        ctx.globalAlpha = layer.alpha * masterAlpha;
+        ctx.translate(cx, cy);
+        ctx.rotate(angle * 0.6);
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+    }
+
+    function renderCanvas(now) {
+      if (document.hidden) {
+        rafId = null;
+        return;
+      }
+
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+      canvasTime += dt;
+
+      if (fadeProgress < 1) {
+        fadeProgress = Math.min(1, fadeProgress + dt * 0.85);
+        if (fadeProgress >= 1) prevBgImg = null;
+      }
+
+      ctx.clearRect(0, 0, elCanvas.width, elCanvas.height);
+
+      if (prevBgImg && fadeProgress < 1) {
+        drawImageLayers(prevBgImg, 1 - fadeProgress);
+      }
+      if (currentBgImg) {
+        drawImageLayers(currentBgImg, fadeProgress);
+      }
+
+      rafId = requestAnimationFrame(renderCanvas);
+    }
+
+    function startCanvasLoop() {
+      if (!rafId && !document.hidden && (currentBgImg || prevBgImg)) {
+        lastFrameTime = performance.now();
+        rafId = requestAnimationFrame(renderCanvas);
+      }
+    }
+
+    function setCanvasArtwork(url) {
+      if (!url) {
+        elCanvas.classList.remove('visible');
+        currentBgImg = null;
+        prevBgImg = null;
+        return;
+      }
+
+      const img = new Image();
+      img.onload = () => {
+        prevBgImg = currentBgImg;
+        currentBgImg = img;
+        fadeProgress = prevBgImg ? 0 : 1;
+        elCanvas.classList.add('visible');
+        startCanvasLoop();
+      };
+      img.src = url;
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        startCanvasLoop();
+      } else if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    });
+
+    // Subtle 3D tilt on artwork hover
+    elArtworkWrap.addEventListener('mousemove', (e) => {
+      const rect = elArtworkWrap.getBoundingClientRect();
+      const x = (e.clientX - rect.left) / rect.width - 0.5;
+      const y = (e.clientY - rect.top) / rect.height - 0.5;
+      elArtworkWrap.style.transform = `perspective(500px) rotateX(${(-y * 10).toFixed(2)}deg) rotateY(${(x * 10).toFixed(2)}deg) scale(1.02)`;
+    });
+
+    elArtworkWrap.addEventListener('mouseleave', () => {
+      elArtworkWrap.style.transform = 'perspective(500px) rotateX(0deg) rotateY(0deg) scale(1)';
+    });
+
+    function formatTime(ms) {
+      const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+      const minutes = Math.floor(totalSeconds / 60);
+      const seconds = totalSeconds % 60;
+      return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    }
+
+    function formatTimeAgo(timestamp) {
+      if (!timestamp) return '';
+      const ts = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp);
+      if (Number.isNaN(ts)) return '';
+      const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diffSec < 60) return 'just now';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}h ago`;
+      const diffDay = Math.floor(diffHr / 24);
+      return `${diffDay}d ago`;
+    }
+
+    function resolveArtworkUrl(track) {
+      const raw =
+        track?.artwork?.url ||
+        track?.artworkUrl ||
+        track?.album?.artwork?.url ||
+        (typeof track?.artwork === 'string' ? track.artwork : '');
+      if (!raw) return '';
+      return raw.replace('{w}', '600').replace('{h}', '600');
+    }
+
+    function currentPositionMs() {
+      if (!state || state.status === 'idle' || !state.playback) return 0;
+      const { positionMs = 0, durationMs = 0, at = Date.now(), rate = 1 } = state.playback;
+      if (state.status !== 'playing') return positionMs;
+      const elapsed = Math.max(0, Date.now() - at) * rate;
+      return durationMs > 0 ? Math.min(durationMs, positionMs + elapsed) : positionMs + elapsed;
+    }
+
+    function parseLRC(lrcText) {
+      const lines = lrcText.split('\n');
+      const result = [];
+      const timeRegex = /\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\]/g;
+
+      for (const line of lines) {
+        const matches = [...line.matchAll(timeRegex)];
+        if (!matches.length) continue;
+        const text = line.replace(timeRegex, '').trim();
+        if (!text) continue;
+
+        for (const m of matches) {
+          const min = parseInt(m[1], 10);
+          const sec = parseInt(m[2], 10);
+          const frac = m[3] ? parseInt(m[3].padEnd(3, '0'), 10) : 0;
+          result.push({ timeMs: (min * 60 + sec) * 1000 + frac, text });
+        }
+      }
+
+      return result.sort((a, b) => a.timeMs - b.timeMs);
+    }
+
+    function renderLyricsDOM() {
+      elLyricsContainer.innerHTML = '';
+      activeLyricIndex = -1;
+
+      if (!parsedLyrics.length) {
+        elLyricsSection.classList.add('hidden');
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      parsedLyrics.forEach((line, idx) => {
+        const div = document.createElement('div');
+        div.className = isSyncedLyrics ? 'lyric-line' : 'lyric-line plain';
+        div.dataset.index = idx;
+        div.textContent = line.text;
+        frag.appendChild(div);
+      });
+
+      elLyricsContainer.appendChild(frag);
+      elLyricsSection.classList.remove('hidden');
+      elLyricsContainer.scrollTop = 0;
+    }
+
+    async function fetchLyrics(track, durationMs) {
+      parsedLyrics = [];
+      isSyncedLyrics = false;
+      elLyricsSection.classList.add('hidden');
+
+      if (!track?.title || !track?.artist) return;
+
+      const params = new URLSearchParams({
+        track_name: track.title,
+        artist_name: track.artist
+      });
+      if (track.album?.title) params.set('album_name', track.album.title);
+      if (durationMs > 0) params.set('duration', Math.round(durationMs / 1000));
+
+      try {
+        let data = null;
+        const res = await fetch(`https://lrclib.net/api/get?${params.toString()}`);
+        if (res.ok) {
+          data = await res.json();
+        } else {
+          const searchParams = new URLSearchParams({
+            track_name: track.title,
+            artist_name: track.artist
+          });
+          const searchRes = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`);
+          if (searchRes.ok) {
+            const list = await searchRes.json();
+            if (Array.isArray(list) && list.length > 0) {
+              data = list.find((item) => item.syncedLyrics) || list[0];
+            }
+          }
+        }
+
+        if (!data || data.instrumental) return;
+
+        if (data.syncedLyrics) {
+          parsedLyrics = parseLRC(data.syncedLyrics);
+          isSyncedLyrics = true;
+          renderLyricsDOM();
+        } else if (data.plainLyrics) {
+          parsedLyrics = data.plainLyrics
+            .split('\n')
+            .map((t) => t.trim())
+            .filter(Boolean)
+            .map((text) => ({ timeMs: 0, text }));
+          isSyncedLyrics = false;
+          renderLyricsDOM();
+        }
+      } catch (err) {
+        console.error('Lyrics fetch failed:', err);
+      }
+    }
+
+    function updateActiveLyric(posMs) {
+      if (!isSyncedLyrics || !parsedLyrics.length || state?.status === 'idle') return;
+
+      let newIndex = -1;
+      for (let i = 0; i < parsedLyrics.length; i++) {
+        if (posMs >= parsedLyrics[i].timeMs - 200) {
+          newIndex = i;
+        } else {
+          break;
+        }
+      }
+
+      if (newIndex === activeLyricIndex) return;
+      activeLyricIndex = newIndex;
+
+      const nodes = elLyricsContainer.children;
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].classList.toggle('active', i === activeLyricIndex);
+        nodes[i].classList.toggle('past', i < activeLyricIndex);
+      }
+
+      if (activeLyricIndex >= 0 && nodes[activeLyricIndex]) {
+        const activeNode = nodes[activeLyricIndex];
+        const targetScroll = activeNode.offsetTop - elLyricsContainer.clientHeight * 0.28;
+        elLyricsContainer.scrollTo({
+          top: Math.max(0, targetScroll),
+          behavior: 'smooth'
+        });
+      }
+    }
+
+    function renderProgress() {
+      if (!state || state.status === 'idle' || !state.playback || !state.playback.durationMs) {
+        elProgressWrap.classList.add('hidden');
+        return;
+      }
+
+      const pos = currentPositionMs();
+      const dur = state.playback.durationMs;
+      const pct = dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
+
+      elProgressWrap.classList.remove('hidden');
+      elBarFill.style.width = `${pct}%`;
+      elTimeCurrent.textContent = formatTime(pos);
+      elTimeTotal.textContent = formatTime(dur);
+
+      updateActiveLyric(pos);
+    }
+
+    function updateListenLinks(track) {
+      const query = encodeURIComponent(`${track.title} ${track.artist || ''}`.trim());
+      elLinkApple.href = track.url || `https://music.apple.com/us/search?term=${query}`;
+      elLinkSpotify.href = `https://open.spotify.com/search/${query}`;
+      elLinkYouTube.href = `https://www.youtube.com/results?search_query=${query}`;
+      elListenLinks.classList.remove('hidden');
+    }
+
+    function renderTrack() {
+      if (!state) return;
+
+      const track = state.track ?? state.lastPlayed?.track ?? null;
+      if (!track) {
+        elStatus.textContent = 'Offline';
+        elTitle.textContent = 'Nothing played recently';
+        elArtist.textContent = '';
+        elAlbum.textContent = '';
+        elArtwork.classList.add('hidden');
+        setCanvasArtwork('');
+        elProgressWrap.classList.add('hidden');
+        elListenLinks.classList.add('hidden');
+        elLyricsSection.classList.add('hidden');
+        return;
+      }
+
+      let statusLabel = 'Last Played';
+      if (state.status === 'playing') {
+        statusLabel = 'Now Playing';
+      } else if (state.status === 'paused') {
+        statusLabel = 'Paused';
+      } else {
+        const ago = formatTimeAgo(state.lastPlayed?.at || state.lastPlayed?.playedAt || state.playback?.at);
+        if (ago) statusLabel = `Last Played · ${ago}`;
+      }
+
+      elStatus.textContent = statusLabel;
+      elTitle.textContent = track.title || 'Unknown Track';
+      elArtist.textContent = track.artist || '';
+      elAlbum.textContent = track.album?.title || '';
+
+      const artUrl = resolveArtworkUrl(track);
+      if (artUrl) {
+        if (elArtwork.src !== artUrl) {
+          elArtwork.src = artUrl;
+          setCanvasArtwork(artUrl);
+        }
+        elArtwork.classList.remove('hidden');
+      } else {
+        elArtwork.classList.add('hidden');
+        setCanvasArtwork('');
+      }
+
+      updateListenLinks(track);
+
+      const nextKey = `${track.title}|${track.artist}|${track.album?.title || ''}`;
+      if (nextKey !== currentTrackKey) {
+        currentTrackKey = nextKey;
+        fetchLyrics(track, state.playback?.durationMs || 0);
+      }
+
+      renderProgress();
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch(ENDPOINT);
+        if (!res.ok) return;
+        state = await res.json();
+        renderTrack();
+      } catch (err) {
+        console.error('Failed to fetch Cider Connect status:', err);
+      }
+    }
 poll();
     setInterval(poll, 15000);
     setInterval(renderProgress, 250);
