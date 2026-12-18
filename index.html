@@ -7,7 +7,7 @@
   <style>
     :root {
       --bg: #000000;
-      --surface: rgba(10, 10, 10, 0.58);
+      --surface: rgba(10, 10, 10, 0.56);
       --border: rgba(255, 255, 255, 0.08);
       --text-primary: #ececec;
       --text-secondary: #a3a3a3;
@@ -37,7 +37,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* animated bg */
+    /* canvas 2d bg? */
     .bg-ambient {
       position: fixed;
       inset: 0;
@@ -50,34 +50,22 @@
       content: "";
       position: absolute;
       inset: 0;
-      background: radial-gradient(circle at center, rgba(0, 0, 0, 0.28) 0%, rgba(0, 0, 0, 0.88) 100%);
+      background: radial-gradient(circle at center, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.85) 100%);
+      pointer-events: none;
     }
 
-    @keyframes ambientDrift {
-      0% {
-        transform: scale(1.4) translate(0%, 0%) rotate(0deg);
-      }
-      50% {
-        transform: scale(1.52) translate(-2%, 2%) rotate(2deg);
-      }
-      100% {
-        transform: scale(1.4) translate(0%, 0%) rotate(0deg);
-      }
-    }
-
-    .bg-ambient-img {
+    #bg-canvas {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      filter: blur(90px) saturate(1.6) brightness(0.6);
-      opacity: 0.85;
-      transition: opacity 0.8s ease;
-      animation: ambientDrift 24s ease-in-out infinite;
-      will-change: transform;
+      display: block;
+      transform: scale(1.25);
+      filter: blur(72px) saturate(1.85) brightness(0.62);
+      opacity: 0;
+      transition: opacity 0.9s ease;
     }
 
-    .bg-ambient-img.hidden {
-      opacity: 0;
+    #bg-canvas.visible {
+      opacity: 1;
     }
 
     .card {
@@ -153,3 +141,232 @@
 
     .artist {
       font-size: 14px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .album {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-wrap {
+      margin-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .progress-wrap.hidden {
+      display: none;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 4px;
+      background-color: var(--bar-track);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--bar-fill);
+      border-radius: 999px;
+    }
+
+    .times {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
+    /* listen on links */
+    .listen-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .listen-links.hidden {
+      display: none;
+    }
+
+    .listen-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background-color: var(--pill-bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      text-decoration: none;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .listen-pill:hover {
+      background-color: var(--pill-hover);
+      color: var(--text-primary);
+    }
+
+    /* Synced Lyrics panel */
+    .lyrics-section {
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+
+    .lyrics-section.hidden {
+      display: none;
+    }
+
+    .lyrics-container {
+      height: 190px;
+      overflow-y: auto;
+      padding: 24px 4px 64px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+      mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 78%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 78%, transparent 100%);
+    }
+
+    .lyrics-container::-webkit-scrollbar {
+      display: none;
+    }
+
+    .lyric-line {
+      font-size: 15px;
+      line-height: 1.45;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.32);
+      transition: color 0.3s ease, transform 0.3s ease;
+      transform-origin: left center;
+    }
+
+    .lyric-line.active {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .lyric-line.past {
+      color: rgba(255, 255, 255, 0.22);
+    }
+
+    .lyric-line.plain {
+      color: var(--text-secondary);
+      font-weight: 400;
+    }
+
+    @media (max-width: 480px) {
+      .player-top {
+        flex-direction: column;
+        text-align: center;
+      }
+
+      .artwork-wrap {
+        width: 164px;
+        height: 164px;
+      }
+
+      .info {
+        width: 100%;
+      }
+
+      .listen-links {
+        justify-content: center;
+      }
+
+      .lyrics-container {
+        text-align: center;
+      }
+
+      .lyric-line {
+        transform-origin: center center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-ambient">
+    <canvas id="bg-canvas" width="320" height="320" aria-hidden="true"></canvas>
+  </div>
+
+  <main class="card" aria-live="polite">
+    <div class="player-top">
+      <div id="artwork-wrap" class="artwork-wrap">
+        <img id="artwork" class="artwork hidden" alt="Album artwork" />
+      </div>
+      <div class="info">
+        <div id="status" class="status">Loading</div>
+        <div id="title" class="title">Checking playback...</div>
+        <div id="artist" class="artist"></div>
+        <div id="album" class="album"></div>
+
+        <div id="progress-wrap" class="progress-wrap hidden">
+          <div class="bar-track">
+            <div id="bar-fill" class="bar-fill"></div>
+          </div>
+          <div class="times">
+            <span id="time-current">0:00</span>
+            <span id="time-total">0:00</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="listen-links" class="listen-links hidden">
+      <a id="link-apple" class="listen-pill" href="#" target="_blank" rel="noopener noreferrer">Apple Music</a>
+      <a id="link-spotify" class="listen-pill" href="#" target="_blank" rel="noopener noreferrer">Spotify</a>
+      <a id="link-youtube" class="listen-pill" href="#" target="_blank" rel="noopener noreferrer">YouTube</a>
+    </div>
+
+    <section id="lyrics-section" class="lyrics-section hidden" aria-label="Lyrics">
+      <div id="lyrics-container" class="lyrics-container"></div>
+    </section>
+  </main>
+
+  <script>
+    const ENDPOINT = 'https://exp-rise.cider.sh/api/v2/link/public/OU5tx4sFUynsAKJ4gQqoAQ';
+
+    let state = null;
+    let currentTrackKey = '';
+    let parsedLyrics = [];
+    let isSyncedLyrics = false;
+    let activeLyricIndex = -1;
+
+    const elCanvas = document.getElementById('bg-canvas');
+    const ctx = elCanvas.getContext('2d');
+    const elArtworkWrap = document.getElementById('artwork-wrap');
+    const elArtwork = document.getElementById('artwork');
+    const elStatus = document.getElementById('status');
+    const elTitle = document.getElementById('title');
+    const elArtist = document.getElementById('artist');
+    const elAlbum = document.getElementById('album');
+    const elProgressWrap = document.getElementById('progress-wrap');
+    const elBarFill = document.getElementById('bar-fill');
+    const elTimeCurrent = document.getElementById('time-current');
+    const elTimeTotal = document.getElementById('time-total');
+    const elListenLinks = document.getElementById('listen-links');
+    const elLinkApple = document.getElementById('link-apple');
+    const elLinkSpotify = document.getElementById('link-spotify');
+    const elLinkYouTube = document.getElementById('link-youtube');
+    const elLyricsSection = document.getElementById('lyrics-section');
+    const elLyricsContainer = document.getElementById('lyrics-container');
+
+    // Canvas 2D fluid animation state
+    let currentBgImg = null;
+    let prevBgImg = null;
+    let fadeProgress = 1;
+    let canvasTime = 0;
+    let lastFrameTime = performance.now();
+    let rafId = null;
