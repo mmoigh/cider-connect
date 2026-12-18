@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Now Playing</title>
+  <style>
+    :root {
+      --bg: #000000;
+      --surface: rgba(10, 10, 10, 0.55);
+      --border: rgba(255, 255, 255, 0.08);
+      --text-primary: #ececec;
+      --text-secondary: #a3a3a3;
+      --text-muted: #737373;
+      --bar-track: rgba(255, 255, 255, 0.12);
+      --bar-fill: rgba(255, 255, 255, 0.75);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient JoeColor-style background */
+    .bg-ambient {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      overflow: hidden;
+      background-color: var(--bg);
+    }
+
+    .bg-ambient::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, rgba(0, 0, 0, 0.25) 0%, rgba(0, 0, 0, 0.85) 100%);
+    }
+
+    .bg-ambient-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scale(1.4);
+      filter: blur(90px) saturate(1.6) brightness(0.6);
+      opacity: 0.85;
+      transition: opacity 0.8s ease;
+    }
+
+    .bg-ambient-img.hidden {
+      opacity: 0;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 460px;
+      background-color: var(--surface);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      gap: 20px;
+      align-items: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    .artwork-wrap {
+      width: 112px;
+      height: 112px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background-color: #121212;
+      border: 1px solid var(--border);
+    }
+
+    .artwork {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .artwork.hidden {
+      display: none;
+    }
+
+    .info {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .status {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .title {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .artist {
+      font-size: 14px;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .album {
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .progress-wrap {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .progress-wrap.hidden {
+      display: none;
+    }
+
+    .bar-track {
+      width: 100%;
+      height: 4px;
+      background-color: var(--bar-track);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      background-color: var(--bar-fill);
+      border-radius: 999px;
+    }
+
+    .times {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
+    @media (max-width: 480px) {
+      .card {
+        flex-direction: column;
+        text-align: center;
+        padding: 24px 20px;
+      }
+
+      .artwork-wrap {
+        width: 160px;
+        height: 160px;
+      }
+
+      .info {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-ambient">
+    <img id="bg-artwork" class="bg-ambient-img hidden" alt="" aria-hidden="true" />
+  </div>
+
+  <main class="card" aria-live="polite">
+    <div class="artwork-wrap">
+      <img id="artwork" class="artwork hidden" alt="Album artwork" />
+    </div>
+    <div class="info">
+      <div id="status" class="status">Loading</div>
+      <div id="title" class="title">Checking playback...</div>
+      <div id="artist" class="artist"></div>
+      <div id="album" class="album"></div>
+
+      <div id="progress-wrap" class="progress-wrap hidden">
+        <div class="bar-track">
+          <div id="bar-fill" class="bar-fill"></div>
+        </div>
+        <div class="times">
+          <span id="time-current">0:00</span>
+          <span id="time-total">0:00</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    // cider url
+    const ENDPOINT = 'https://exp-rise.cider.sh/api/v2/link/public/OU5tx4sFUynsAKJ4gQqoAQ';
+
+    let state = null;
+
+    const elBgArtwork = document.getElementById('bg-artwork');
+    const elArtwork = document.getElementById('artwork');
+    const elStatus = document.getElementById('status');
+    const elTitle = document.getElementById('title');
+    const elArtist = document.getElementById('artist');
+    const elAlbum = document.getElementById('album');
+    const elProgressWrap = document.getElementById('progress-wrap');
+    const elBarFill = document.getElementById('bar-fill');
+    const elTimeCurrent = document.getElementById('time-current');
+    const elTimeTotal = document.getElementById('time-total');
+
+    function formatTime(ms) {
+      const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+      const minutes = Math.floor(totalSeconds / 60);
+      const seconds = totalSeconds % 60;
+      return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+    }
+
+    function resolveArtworkUrl(track) {
+      const raw =
+        track?.artwork?.url ||
+        track?.artworkUrl ||
+        track?.album?.artwork?.url ||
+        (typeof track?.artwork === 'string' ? track.artwork : '');
+      if (!raw) return '';
+      return raw.replace('{w}', '600').replace('{h}', '600');
+    }
+
+    function currentPositionMs() {
+      if (!state || state.status === 'idle' || !state.playback) return 0;
+      const { positionMs = 0, durationMs = 0, at = Date.now(), rate = 1 } = state.playback;
+      if (state.status !== 'playing') return positionMs;
+      const elapsed = Math.max(0, Date.now() - at) * rate;
+      return durationMs > 0 ? Math.min(durationMs, positionMs + elapsed) : positionMs + elapsed;
+    }
+
+    function renderProgress() {
+      if (!state || state.status === 'idle' || !state.playback || !state.playback.durationMs) {
+        elProgressWrap.classList.add('hidden');
+        return;
+      }
+
+      const pos = currentPositionMs();
+      const dur = state.playback.durationMs;
+      const pct = dur > 0 ? Math.min(100, Math.max(0, (pos / dur) * 100)) : 0;
+
+      elProgressWrap.classList.remove('hidden');
+      elBarFill.style.width = `${pct}%`;
+      elTimeCurrent.textContent = formatTime(pos);
+      elTimeTotal.textContent = formatTime(dur);
+    }
+
+    function renderTrack() {
+      if (!state) return;
+
+      const track = state.track ?? state.lastPlayed?.track ?? null;
+      if (!track) {
+        elStatus.textContent = 'Offline';
+        elTitle.textContent = 'Nothing played recently';
+        elArtist.textContent = '';
+        elAlbum.textContent = '';
+        elArtwork.classList.add('hidden');
+        elBgArtwork.classList.add('hidden');
+        elProgressWrap.classList.add('hidden');
+        return;
+      }
+
+      const statusLabel =
+        state.status === 'playing'
+          ? 'Now Playing'
+          : state.status === 'paused'
+          ? 'Paused'
+          : 'Last Played';
+
+      elStatus.textContent = statusLabel;
+      elTitle.textContent = track.title || 'Unknown Track';
+      elArtist.textContent = track.artist || '';
+      elAlbum.textContent = track.album?.title || '';
+
+      const artUrl = resolveArtworkUrl(track);
+      if (artUrl) {
+        if (elArtwork.src !== artUrl) {
+          elArtwork.src = artUrl;
+          elBgArtwork.src = artUrl;
+        }
+        elArtwork.classList.remove('hidden');
+        elBgArtwork.classList.remove('hidden');
+      } else {
+        elArtwork.classList.add('hidden');
+        elBgArtwork.classList.add('hidden');
+      }
+
+      renderProgress();
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch(ENDPOINT);
+        if (!res.ok) return;
+        state = await res.json();
+        renderTrack();
+      } catch (err) {
+        console.error('Failed to fetch Cider Connect status:', err);
+      }
+    }
+
+    poll();
+    setInterval(poll, 15000);
+    setInterval(renderProgress, 500);
+  </script>
+</body>
+</html>
